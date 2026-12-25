@@ -1,17 +1,23 @@
 name: Unpack PlentyChess engine source
+
+# Standalone, reusable workflow: fetches ("unpacks") the PlentyChess engine
+# source at a given tag and uploads it as a build artifact, so build-apk.yml
+# (or anyone else) can download it instead of re-cloning. Also handy to run
+# on its own to check that a given tag still clones/builds cleanly.
+
 on:
   workflow_dispatch:
     inputs:
       tag:
         description: "PlentyChess tag to fetch"
         required: false
-        default: "v8.0.0"
+        default: "b-v8.0.0"
   workflow_call:
     inputs:
       tag:
         type: string
         required: false
-        default: "v8.0.0"
+        default: "b-v8.0.0"
     outputs:
       artifact-name:
         value: plentychess-src-${{ jobs.unpack.outputs.tag }}
@@ -24,14 +30,20 @@ jobs:
     steps:
       - name: Resolve tag
         id: vars
-        run: echo "tag=${{ inputs.tag || 'v8.0.0' }}" >> "$GITHUB_OUTPUT"
+        run: echo "tag=${{ inputs.tag || 'b-v8.0.0' }}" >> "$GITHUB_OUTPUT"
+
       - name: Clone PlentyChess source
-        run: git clone --depth 1 --branch "${{ steps.vars.outputs.tag }}" https://github.com/Yoshie2000/PlentyChess.git engine-src
+        run: |
+          git clone --depth 1 --branch "${{ steps.vars.outputs.tag }}" \
+            https://github.com/Yoshie2000/PlentyChess.git engine-src
+
       - name: Download NNUE network referenced by network.txt
         working-directory: engine-src
         run: |
           NET_ID=$(cat network.txt)
+          echo "Network id: $NET_ID"
           curl -sOL "https://github.com/Yoshie2000/PlentyNetworks/releases/download/$NET_ID/$NET_ID.bin"
+
       - name: Upload unpacked source as artifact
         uses: actions/upload-artifact@v4
         with:
