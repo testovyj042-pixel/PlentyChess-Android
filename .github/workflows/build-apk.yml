@@ -36,13 +36,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK + NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
+      - name: Install Android NDK and build-tools
+        # ubuntu-24.04 runners already ship the Android SDK (ANDROID_SDK_ROOT is set).
+        # Use its own sdkmanager, accept licenses, and install only what we need.
         run: |
           NDKV="27.2.12479018"
-          echo "y" | sdkmanager --install "ndk;$NDKV"
+          SDKMANAGER="$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/* | sort -V | tail -n1)/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "ndk;$NDKV" "build-tools;34.0.0" "platforms;android-34"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDKV" >> "$GITHUB_ENV"
 
       - name: Build native PlentyChess engine for arm64 (Android)
@@ -65,12 +66,20 @@ jobs:
       - name: Assemble Release APK
         run: ./gradlew assembleRelease --stacktrace -Pplentychess.engineDir="$GITHUB_WORKSPACE/engine-build"
 
-      - name: Sign APK with debug key (guarantees install without errors)
+      - name: Sign APK (throwaway keystore generated per run)
+        # Release APKs must be signed to install. A fresh self-signed key is created
+        # here, so the workflow needs no secrets. NOTE: each CI build is signed with
+        # a different key, so users cannot install an update over an older CI APK.
+        # For stable updates, store a keystore in repo secrets and use it here.
         run: |
-          BUILD_TOOLS="$(ls -d $ANDROID_SDK_ROOT/build-tools/* | sort -V | tail -n1)"
+          BUILD_TOOLS="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n1)"
+          KS="$RUNNER_TEMP/ci.keystore"
+          keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
+            -alias ci -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=PlentyChess CI" > /dev/null
           "$BUILD_TOOLS/apksigner" sign \
-            --ks "$ANDROID_SDK_ROOT/../debug.keystore" \
-            --ks-pass pass:android \
+            --ks "$KS" --ks-key-alias ci \
+            --ks-pass pass:android --key-pass pass:android \
             --out app/build/outputs/apk/release/app-release-signed.apk \
             app/build/outputs/apk/release/app-release-unsigned.apk
 
